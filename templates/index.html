@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI SOC Triage Dashboard</title>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #080c10;
+    --surface: #0d1117;
+    --surface2: #161b22;
+    --border: #21262d;
+    --accent: #00ff88;
+    --accent2: #00bfff;
+    --critical: #ff3366;
+    --high: #ff8c00;
+    --medium: #ffd700;
+    --low: #00ff88;
+    --text: #c9d1d9;
+    --text-dim: #6e7681;
+    --mono: 'Share Tech Mono', monospace;
+    --sans: 'Rajdhani', sans-serif;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    min-height: 100vh;
+    background-image: 
+      radial-gradient(ellipse at 20% 0%, rgba(0,255,136,0.04) 0%, transparent 50%),
+      radial-gradient(ellipse at 80% 100%, rgba(0,191,255,0.04) 0%, transparent 50%);
+  }
+
+  /* Scanline overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.03) 2px, rgba(0,0,0,0.03) 4px);
+    pointer-events: none;
+    z-index: 1000;
+  }
+
+  header {
+    border-bottom: 1px solid var(--border);
+    padding: 16px 32px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: rgba(13,17,23,0.8);
+    backdrop-filter: blur(10px);
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+
+  .logo {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .logo-icon {
+    width: 36px; height: 36px;
+    border: 1.5px solid var(--accent);
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--mono);
+    color: var(--accent);
+    font-size: 14px;
+    box-shadow: 0 0 12px rgba(0,255,136,0.2);
+  }
+
+  .logo-text {
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    color: #fff;
+    text-transform: uppercase;
+  }
+
+  .logo-sub {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--accent);
+    letter-spacing: 3px;
+    text-transform: uppercase;
+  }
+
+  .header-status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text-dim);
+  }
+
+  .status-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 8px var(--accent);
+    animation: pulse 2s infinite;
+  }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+
+  .main {
+    max-width: 1400px;
+    margin: 0 auto;
+    padding: 32px;
+  }
+
+  .stats-bar {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 16px;
+    margin-bottom: 32px;
+  }
+
+  .stat-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 20px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .stat-card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+  }
+
+  .stat-card.critical::before { background: var(--critical); box-shadow: 0 0 8px var(--critical); }
+  .stat-card.high::before { background: var(--high); box-shadow: 0 0 8px var(--high); }
+  .stat-card.medium::before { background: var(--medium); box-shadow: 0 0 8px var(--medium); }
+  .stat-card.total::before { background: var(--accent2); box-shadow: 0 0 8px var(--accent2); }
+
+  .stat-label {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-dim);
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    margin-bottom: 8px;
+  }
+
+  .stat-value {
+    font-size: 36px;
+    font-weight: 700;
+    line-height: 1;
+  }
+
+  .stat-card.critical .stat-value { color: var(--critical); }
+  .stat-card.high .stat-value { color: var(--high); }
+  .stat-card.medium .stat-value { color: var(--medium); }
+  .stat-card.total .stat-value { color: var(--accent2); }
+
+  .dashboard-grid {
+    display: grid;
+    grid-template-columns: 1fr 380px;
+    gap: 24px;
+    align-items: start;
+  }
+
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+
+  .panel-header {
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--surface2);
+  }
+
+  .panel-title {
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: var(--text-dim);
+  }
+
+  .alert-count {
+    font-family: var(--mono);
+    font-size: 11px;
+    background: rgba(0,191,255,0.1);
+    border: 1px solid rgba(0,191,255,0.2);
+    color: var(--accent2);
+    padding: 2px 8px;
+    border-radius: 4px;
+  }
+
+  .alert-list {
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 600px;
+    overflow-y: auto;
+  }
+
+  .alert-list::-webkit-scrollbar { width: 4px; }
+  .alert-list::-webkit-scrollbar-track { background: var(--surface); }
+  .alert-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  .alert-item {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 14px 16px;
+    cursor: pointer;
+    transition: all 0.2s;
+    position: relative;
+    border-left: 3px solid transparent;
+  }
+
+  .alert-item:hover { border-color: rgba(0,191,255,0.3); background: rgba(0,191,255,0.02); }
+  .alert-item.selected { border-color: var(--accent2); background: rgba(0,191,255,0.05); }
+
+  .alert-item[data-severity="Critical"] { border-left-color: var(--critical); }
+  .alert-item[data-severity="High"] { border-left-color: var(--high); }
+  .alert-item[data-severity="Medium"] { border-left-color: var(--medium); }
+  .alert-item[data-severity="Low"] { border-left-color: var(--low); }
+
+  .alert-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+  }
+
+  .alert-category {
+    font-size: 13px;
+    font-weight: 600;
+    color: #fff;
+    letter-spacing: 0.5px;
+  }
+
+  .severity-badge {
+    font-family: var(--mono);
+    font-size: 10px;
+    padding: 2px 8px;
+    border-radius: 3px;
+    font-weight: 600;
+    letter-spacing: 1px;
+  }
+
+  .badge-Critical { background: rgba(255,51,102,0.15); color: var(--critical); border: 1px solid rgba(255,51,102,0.3); }
+  .badge-High { background: rgba(255,140,0,0.15); color: var(--high); border: 1px solid rgba(255,140,0,0.3); }
+  .badge-Medium { background: rgba(255,215,0,0.15); color: var(--medium); border: 1px solid rgba(255,215,0,0.3); }
+  .badge-Low { background: rgba(0,255,136,0.15); color: var(--low); border: 1px solid rgba(0,255,136,0.3); }
+
+  .alert-event {
+    font-size: 12px;
+    color: var(--text-dim);
+    line-height: 1.4;
+    margin-bottom: 8px;
+  }
+
+  .alert-ips {
+    display: flex;
+    gap: 12px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-dim);
+  }
+
+  .ip-tag { color: var(--accent2); }
+
+  /* AI Result overlay on alert */
+  .alert-ai-result {
+    margin-top: 10px;
+    padding: 10px;
+    background: rgba(0,255,136,0.04);
+    border: 1px solid rgba(0,255,136,0.15);
+    border-radius: 4px;
+    display: none;
+  }
+
+  .alert-ai-result.visible { display: block; }
+
+  .ai-priority {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    margin-bottom: 4px;
+  }
+
+  .priority-P1 { color: var(--critical); }
+  .priority-P2 { color: var(--high); }
+  .priority-P3 { color: var(--medium); }
+  .priority-P4 { color: var(--low); }
+
+  .ai-summary-text { font-size: 12px; color: var(--text); margin-bottom: 4px; }
+  .ai-action { font-size: 11px; color: var(--accent); font-family: var(--mono); }
+  .ai-mitre { font-size: 10px; color: var(--text-dim); margin-top: 4px; font-family: var(--mono); }
+
+  /* Right panel */
+  .analyze-btn {
+    width: calc(100% - 40px);
+    margin: 20px;
+    padding: 14px;
+    background: transparent;
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    font-family: var(--mono);
+    font-size: 13px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.3s;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .analyze-btn:hover {
+    background: rgba(0,255,136,0.1);
+    box-shadow: 0 0 20px rgba(0,255,136,0.2);
+  }
+
+  .analyze-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .analyze-btn.loading::after {
+    content: '';
+    position: absolute;
+    top: 0; left: -100%;
+    width: 100%; height: 100%;
+    background: linear-gradient(90deg, transparent, rgba(0,255,136,0.1), transparent);
+    animation: shimmer 1.5s infinite;
+  }
+
+  @keyframes shimmer {
+    to { left: 100%; }
+  }
+
+  .results-panel {
+    padding: 0 20px 20px;
+  }
+
+  .result-section {
+    margin-bottom: 20px;
+    display: none;
+  }
+
+  .result-section.visible { display: block; }
+
+  .result-label {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--text-dim);
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    margin-bottom: 8px;
+  }
+
+  .risk-indicator {
+    font-size: 28px;
+    font-weight: 700;
+    font-family: var(--mono);
+    margin-bottom: 4px;
+  }
+
+  .risk-Critical { color: var(--critical); text-shadow: 0 0 20px rgba(255,51,102,0.4); }
+  .risk-High { color: var(--high); text-shadow: 0 0 20px rgba(255,140,0,0.4); }
+  .risk-Medium { color: var(--medium); }
+  .risk-Low { color: var(--low); }
+
+  .exec-summary {
+    font-size: 13px;
+    color: var(--text);
+    line-height: 1.6;
+    padding: 12px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+
+  .priority-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .priority-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    font-size: 12px;
+  }
+
+  .priority-rank {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--text-dim);
+    width: 20px;
+  }
+
+  .rec-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .rec-item {
+    padding: 10px 12px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-left: 2px solid var(--accent);
+    border-radius: 4px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text);
+  }
+
+  .loading-msg {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--accent);
+    padding: 20px;
+    text-align: center;
+    display: none;
+    animation: blink 1s infinite;
+  }
+
+  @keyframes blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+
+  .loading-msg.visible { display: block; }
+
+  .divider {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 16px 0;
+  }
+
+  footer {
+    text-align: center;
+    padding: 24px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-dim);
+    border-top: 1px solid var(--border);
+    margin-top: 40px;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-icon">AI</div>
+    <div>
+      <div class="logo-text">SOC Triage</div>
+      <div class="logo-sub">AI-Powered Alert Analysis</div>
+    </div>
+  </div>
+  <div class="header-status">
+    <div class="status-dot"></div>
+    SYSTEM ONLINE — IBM QRadar Feed Active
+  </div>
+</header>
+
+<div class="main">
+  <div class="stats-bar">
+    <div class="stat-card total">
+      <div class="stat-label">Total Alerts</div>
+      <div class="stat-value">10</div>
+    </div>
+    <div class="stat-card critical">
+      <div class="stat-label">Critical</div>
+      <div class="stat-value">3</div>
+    </div>
+    <div class="stat-card high">
+      <div class="stat-label">High</div>
+      <div class="stat-value">3</div>
+    </div>
+    <div class="stat-card medium">
+      <div class="stat-label">Medium</div>
+      <div class="stat-value">3</div>
+    </div>
+  </div>
+
+  <div class="dashboard-grid">
+    <!-- Left: Alert List -->
+    <div class="panel">
+      <div class="panel-header">
+        <span class="panel-title">// Active Alert Queue</span>
+        <span class="alert-count">10 ALERTS</span>
+      </div>
+      <div class="alert-list" id="alertList">
+        {% for alert in alerts %}
+        <div class="alert-item" data-id="{{ alert.id }}" data-severity="{{ alert.severity }}">
+          <div class="alert-top">
+            <span class="alert-category">{{ alert.category }}</span>
+            <span class="severity-badge badge-{{ alert.severity }}">{{ alert.severity }}</span>
+          </div>
+          <div class="alert-event">{{ alert.event }}</div>
+          <div class="alert-ips">
+            <span><span class="ip-tag">SRC</span> {{ alert.source_ip }}</span>
+            <span><span class="ip-tag">DST</span> {{ alert.dest_ip }}</span>
+          </div>
+          <div class="alert-ai-result" id="ai-result-{{ alert.id }}">
+            <div class="ai-priority" id="priority-{{ alert.id }}"></div>
+            <div class="ai-summary-text" id="summary-{{ alert.id }}"></div>
+            <div class="ai-action" id="action-{{ alert.id }}"></div>
+            <div class="ai-mitre" id="mitre-{{ alert.id }}"></div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <!-- Right: AI Analysis -->
+    <div>
+      <div class="panel">
+        <div class="panel-header">
+          <span class="panel-title">// AI Analysis Engine</span>
+        </div>
+
+        <button class="analyze-btn" id="analyzeBtn" onclick="analyzeAlerts()">
+          ▶ RUN AI TRIAGE ANALYSIS
+        </button>
+
+        <div class="loading-msg" id="loadingMsg">
+          ⟳ Analyzing 10 alerts with GPT-4...
+        </div>
+
+        <div class="results-panel">
+          <div class="result-section" id="riskSection">
+            <div class="result-label">// Overall Risk Level</div>
+            <div class="risk-indicator" id="riskLevel">—</div>
+          </div>
+
+          <div class="result-section" id="summarySection">
+            <div class="result-label">// Executive Summary</div>
+            <div class="exec-summary" id="execSummary"></div>
+          </div>
+
+          <hr class="divider" id="divider1" style="display:none">
+
+          <div class="result-section" id="prioritySection">
+            <div class="result-label">// Alert Priority Order</div>
+            <div class="priority-list" id="priorityList"></div>
+          </div>
+
+          <hr class="divider" id="divider2" style="display:none">
+
+          <div class="result-section" id="recsSection">
+            <div class="result-label">// Recommendations</div>
+            <div class="rec-list" id="recList"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<footer>
+  AI SOC TRIAGE DASHBOARD &mdash; Built by a SOC Engineer learning AI &mdash; Powered by GPT-4 + IBM QRadar
+</footer>
+
+<script>
+  const alerts = {{ alerts | tojson }};
+
+  async function analyzeAlerts() {
+    const btn = document.getElementById('analyzeBtn');
+    const loading = document.getElementById('loadingMsg');
+
+    btn.disabled = true;
+    btn.classList.add('loading');
+    btn.textContent = '⟳ ANALYZING...';
+    loading.classList.add('visible');
+
+    try {
+      const res = await fetch('/analyze', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({alerts})
+      });
+
+      const data = await res.json();
+      loading.classList.remove('visible');
+      renderResults(data);
+
+    } catch (err) {
+      loading.classList.remove('visible');
+      btn.textContent = '✗ ERROR — CHECK API KEY';
+      btn.disabled = false;
+      btn.classList.remove('loading');
+    }
+  }
+
+  function renderResults(data) {
+    // Overall risk
+    const riskEl = document.getElementById('riskLevel');
+    riskEl.textContent = data.overall_risk;
+    riskEl.className = `risk-indicator risk-${data.overall_risk}`;
+    show('riskSection');
+
+    // Executive summary
+    document.getElementById('execSummary').textContent = data.executive_summary;
+    show('summarySection');
+    document.getElementById('divider1').style.display = 'block';
+
+    // Priority list
+    const priorityList = document.getElementById('priorityList');
+    priorityList.innerHTML = '';
+    data.priority_order.forEach((id, index) => {
+      const alertData = alerts.find(a => a.id === id);
+      const aiData = data.alerts[id];
+      if (!alertData || !aiData) return;
+      const item = document.createElement('div');
+      item.className = 'priority-item';
+      item.innerHTML = `
+        <span class="priority-rank">#${index + 1}</span>
+        <span class="severity-badge badge-${alertData.severity}">${aiData.priority}</span>
+        <span style="flex:1;font-size:12px">${alertData.category}</span>
+        <span style="font-family:var(--mono);font-size:10px;color:var(--text-dim)">${aiData.verdict}</span>
+      `;
+      priorityList.appendChild(item);
+    });
+    show('prioritySection');
+    document.getElementById('divider2').style.display = 'block';
+
+    // Recommendations
+    const recList = document.getElementById('recList');
+    recList.innerHTML = '';
+    data.recommendations.forEach(rec => {
+      const item = document.createElement('div');
+      item.className = 'rec-item';
+      item.textContent = rec;
+      recList.appendChild(item);
+    });
+    show('recsSection');
+
+    // Update individual alert cards
+    Object.entries(data.alerts).forEach(([id, aiData]) => {
+      const resultEl = document.getElementById(`ai-result-${id}`);
+      if (!resultEl) return;
+      document.getElementById(`priority-${id}`).innerHTML = `<span class="priority-${aiData.priority}">${aiData.priority}</span> — ${aiData.verdict}`;
+      document.getElementById(`summary-${id}`).textContent = aiData.summary;
+      document.getElementById(`action-${id}`).textContent = `→ ${aiData.action}`;
+      document.getElementById(`mitre-${id}`).textContent = `MITRE: ${aiData.mitre_tactic}`;
+      resultEl.classList.add('visible');
+    });
+
+    const btn = document.getElementById('analyzeBtn');
+    btn.textContent = '✓ ANALYSIS COMPLETE — RUN AGAIN';
+    btn.disabled = false;
+    btn.classList.remove('loading');
+  }
+
+  function show(id) {
+    document.getElementById(id).classList.add('visible');
+  }
+</script>
+</body>
+</html>
